@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useTransition, useMemo } from 'react';
+import React, { useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
@@ -11,6 +11,7 @@ import {
 } from '@/app/actions';
 import { ConcursoFormModal, extractLinksAndPriorities } from './ConcursoFormModal';
 import { LinkPastaModal } from './LinkPastaModal';
+import { ExportarPlanoModal } from './ExportarPlanoModal';
 import { type Concurso, type Disciplina, type SessaoEstudo } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,9 +38,6 @@ import {
   ListChecks,
   ExternalLink,
   Clock,
-  Target,
-  CheckCircle2,
-  Play,
   FileText,
   Sparkles,
   Unlink,
@@ -94,7 +92,7 @@ export function ConcursosClient({
 }: ConcursosClientProps) {
   const router = useRouter();
   const supabase = createClient();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   const [tabStatus, setTabStatus] = useState<'ativo' | 'previsto' | 'arquivado'>('ativo');
 
@@ -110,6 +108,20 @@ export function ConcursosClient({
   const [editingConcurso, setEditingConcurso] = useState<Concurso | null>(null);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkingConcursoId, setLinkingConcursoId] = useState<number | null>(null);
+
+  // Modal de Exportação para IA
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportPlanoId, setExportPlanoId] = useState<number | null>(null);
+  const [exportDisciplinaId, setExportDisciplinaId] = useState<number | null>(null);
+
+  const openExportModal = (
+    planoId: number | null,
+    disciplinaId: number | null = null
+  ) => {
+    setExportPlanoId(planoId);
+    setExportDisciplinaId(disciplinaId);
+    setIsExportModalOpen(true);
+  };
 
   const todosConcursos = useMemo(
     () => [...initialAtivos, ...initialPrevistos, ...initialArquivados],
@@ -210,7 +222,9 @@ export function ConcursosClient({
     e.preventDefault();
     if (!selectedDisciplina || !novoTopicoNome.trim()) return;
 
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) return;
 
     const { error } = await supabase.from('paginas').insert({
@@ -228,6 +242,17 @@ export function ConcursosClient({
     }
   };
 
+  const exportModalElement = (
+    <ExportarPlanoModal
+      isOpen={isExportModalOpen}
+      onClose={() => setIsExportModalOpen(false)}
+      todosPlanos={todosConcursos}
+      initialPlanoId={exportPlanoId}
+      initialDisciplinaId={exportDisciplinaId}
+      paginasDisponiveis={paginasDisponiveis}
+    />
+  );
+
   // =========================================================================
   // NÍVEL 3: VISÃO DE DETALHE, TÓPICOS E HISTÓRICO DA DISCIPLINA
   // =========================================================================
@@ -237,46 +262,64 @@ export function ConcursosClient({
     return (
       <div className="space-y-6 animate-in fade-in duration-200">
         {/* TOPO / BREADCRUMB */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Button
               variant="outline"
               size="icon"
               onClick={() => setSelectedDisciplinaId(null)}
-              className="h-9 w-9 rounded-xl"
+              className="h-9 w-9 rounded-xl shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </Button>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 {selectedPlano && (
                   <>
                     <button
                       type="button"
                       onClick={() => setSelectedDisciplinaId(null)}
-                      className="hover:text-foreground truncate max-w-[220px]"
+                      className="hover:text-foreground truncate max-w-[180px] sm:max-w-[260px]"
                     >
                       {selectedPlano.nome}
                     </button>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0" />
                   </>
                 )}
                 <span>Disciplina</span>
               </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-foreground flex items-center gap-2">
+              <h1 className="text-lg sm:text-2xl font-extrabold text-foreground flex items-center gap-2 truncate">
                 <span>{selectedDisciplina.emoji || '📘'}</span>
-                <span>{selectedDisciplina.title}</span>
+                <span className="truncate">{selectedDisciplina.title}</span>
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                openExportModal(selectedPlano?.id ?? null, selectedDisciplina.id)
+              }
+              className="h-9 px-3.5 text-xs font-semibold gap-1.5 rounded-xl border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Exportar p/ IA</span>
+            </Button>
+
             <Link href={`/disciplinas?page=${selectedDisciplina.id}`}>
-              <Button variant="outline" size="sm" className="h-9 px-3.5 text-xs font-semibold gap-1.5 rounded-xl">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 px-3.5 text-xs font-semibold gap-1.5 rounded-xl"
+              >
                 <FileText className="w-3.5 h-3.5 text-primary" />
-                <span>Abrir Caderno de Resumos</span>
+                <span className="hidden xs:inline">Abrir Caderno</span>
+                <span className="xs:hidden">Caderno</span>
               </Button>
             </Link>
+
             <Button
               size="sm"
               onClick={() =>
@@ -295,44 +338,47 @@ export function ConcursosClient({
         </div>
 
         {/* BANNER DE MÉTRICAS DA DISCIPLINA */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-          <div className="p-4 rounded-2xl bg-card border border-border">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-4 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70">
             <span className="text-[10px] font-bold uppercase text-muted-foreground block">
               Avanço no Edital
             </span>
             <div className="flex items-center gap-3 mt-2">
               <div className="h-2 flex-1 rounded-full bg-secondary overflow-hidden">
-                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${m.avancoPerc}%` }} />
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all"
+                  style={{ width: `${m.avancoPerc}%` }}
+                />
               </div>
-              <span className="text-lg font-extrabold">{m.avancoPerc}%</span>
+              <span className="text-base sm:text-lg font-extrabold">{m.avancoPerc}%</span>
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-card border border-border">
+          <div className="p-4 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70">
             <span className="text-[10px] font-bold uppercase text-muted-foreground block">
               Horas de Estudo
             </span>
-            <span className="text-xl font-extrabold text-foreground mt-1 block">
+            <span className="text-lg sm:text-xl font-extrabold text-foreground mt-1 block">
               {formatarHoras(m.minutos)}
             </span>
           </div>
 
-          <div className="p-4 rounded-2xl bg-card border border-border">
+          <div className="p-4 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70">
             <span className="text-[10px] font-bold uppercase text-muted-foreground block">
               Questões Resolvidas
             </span>
-            <span className="text-xl font-extrabold text-foreground mt-1 block">
+            <span className="text-lg sm:text-xl font-extrabold text-foreground mt-1 block">
               {m.questoes > 0 ? `${m.acertos} / ${m.questoes}` : '—'}
             </span>
           </div>
 
-          <div className="p-4 rounded-2xl bg-card border border-border">
+          <div className="p-4 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70">
             <span className="text-[10px] font-bold uppercase text-muted-foreground block">
               Desempenho
             </span>
             <span
               className={cn(
-                'text-xl font-extrabold mt-1 block',
+                'text-lg sm:text-xl font-extrabold mt-1 block',
                 m.desempenhoPerc === null
                   ? 'text-muted-foreground'
                   : m.desempenhoPerc >= 80
@@ -350,7 +396,7 @@ export function ConcursosClient({
         {/* GRID: TÓPICOS DO EDITAL (ESQUERDA) + HISTÓRICO DE REGISTROS (DIREITA) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* TÓPICOS DO EDITAL */}
-          <div className="lg:col-span-5 p-5 rounded-2xl bg-card border border-border space-y-4">
+          <div className="lg:col-span-5 p-4 sm:p-5 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 Tópicos do Edital ({m.topicosFilhos.length})
@@ -364,7 +410,11 @@ export function ConcursosClient({
                 placeholder="Adicionar novo tópico do edital..."
                 className="h-9 text-xs bg-secondary/30 rounded-xl"
               />
-              <Button type="submit" size="sm" className="h-9 px-3 text-xs font-bold bg-emerald-500 text-white rounded-xl">
+              <Button
+                type="submit"
+                size="sm"
+                className="h-9 px-3 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl shrink-0"
+              >
                 <Plus className="w-4 h-4" />
               </Button>
             </form>
@@ -372,13 +422,20 @@ export function ConcursosClient({
             <div className="divide-y divide-border/60 max-h-96 overflow-y-auto">
               {m.topicosFilhos.length > 0 ? (
                 m.topicosFilhos.map((topico, i) => (
-                  <div key={topico.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div
+                    key={topico.id}
+                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
+                  >
                     <span className="font-medium text-foreground truncate">
                       {i + 1}. {topico.title}
                     </span>
                     <div className="flex items-center gap-1 flex-shrink-0">
                       <Link href={`/disciplinas?page=${topico.id}`}>
-                        <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px] text-primary">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-[11px] text-primary"
+                        >
                           Resumo
                         </Button>
                       </Link>
@@ -411,7 +468,7 @@ export function ConcursosClient({
           </div>
 
           {/* HISTÓRICO DE REGISTROS DE ESTUDO DA DISCIPLINA */}
-          <div className="lg:col-span-7 p-5 rounded-2xl bg-card border border-border space-y-4">
+          <div className="lg:col-span-7 p-4 sm:p-5 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70 space-y-4">
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
               Histórico de Registros desta Disciplina ({m.historico.length})
             </h3>
@@ -430,10 +487,12 @@ export function ConcursosClient({
                       className="p-3.5 rounded-xl bg-secondary/30 border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                     >
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Badge variant="secondary" className="text-[10px] font-mono">
                             {reg.data_estudo
-                              ? new Date(reg.data_estudo + 'T12:00:00Z').toLocaleDateString('pt-BR')
+                              ? new Date(reg.data_estudo + 'T12:00:00Z').toLocaleDateString(
+                                  'pt-BR'
+                                )
                               : 'Sem data'}
                           </Badge>
                           <span className="font-bold text-foreground truncate">
@@ -474,12 +533,14 @@ export function ConcursosClient({
             )}
           </div>
         </div>
+
+        {exportModalElement}
       </div>
     );
   }
 
   // =========================================================================
-  // NÍVEL 2: DENTRO DO PLANO SELECIONADO (PRINTS 2 E 3)
+  // NÍVEL 2: DENTRO DO PLANO SELECIONADO
   // =========================================================================
   if (selectedPlano) {
     const mp = calcularMetricasPlano(selectedPlano);
@@ -491,7 +552,11 @@ export function ConcursosClient({
 
     const handleDesvincularDisciplina = (e: React.MouseEvent, paginaId: number) => {
       e.stopPropagation();
-      if (confirm('Remover esta disciplina deste plano? (Suas anotações não serão apagadas)')) {
+      if (
+        confirm(
+          'Remover esta disciplina deste plano? (Suas anotações não serão apagadas)'
+        )
+      ) {
         startTransition(() => {
           unlinkPastaFromConcurso(selectedPlano.id, paginaId);
         });
@@ -506,12 +571,12 @@ export function ConcursosClient({
             variant="outline"
             size="icon"
             onClick={() => setSelectedPlanoId(null)}
-            className="h-9 w-9 rounded-xl"
+            className="h-9 w-9 rounded-xl shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </Button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-foreground">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-foreground truncate">
               {selectedPlano.nome}
             </h1>
             <p className="text-xs text-muted-foreground">
@@ -520,15 +585,15 @@ export function ConcursosClient({
           </div>
         </div>
 
-        {/* CARD BANNER DO PLANO (IGUAL AO PRINT 2 E 3) */}
-        <div className="p-5 sm:p-6 rounded-2xl bg-card border border-border shadow-xs space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        {/* CARD BANNER DO PLANO */}
+        <div className="p-4 sm:p-6 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70 shadow-xs space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             {/* Esquerda: Ícone + Nome + Status + Contadores */}
-            <div className="flex items-start gap-4 min-w-0">
-              <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl flex-shrink-0">
+            <div className="flex items-start gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl sm:text-2xl flex-shrink-0">
                 🎯
               </div>
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base sm:text-lg font-extrabold text-foreground truncate">
                     {selectedPlano.nome}
@@ -544,12 +609,16 @@ export function ConcursosClient({
                   {selectedPlano.data_prova && (
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5" />
-                      Prova: {new Date(selectedPlano.data_prova).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                      Prova:{' '}
+                      {new Date(selectedPlano.data_prova).toLocaleDateString('pt-BR', {
+                        timeZone: 'UTC',
+                      })}
                     </span>
                   )}
                   <span className="flex items-center gap-1">
                     <BookOpen className="w-3.5 h-3.5" />
-                    <strong className="text-foreground">{mp.disciplinasCount}</strong> disciplinas
+                    <strong className="text-foreground">{mp.disciplinasCount}</strong>{' '}
+                    disciplinas
                   </span>
                   <span className="flex items-center gap-1">
                     <ListChecks className="w-3.5 h-3.5" />
@@ -560,7 +629,7 @@ export function ConcursosClient({
             </div>
 
             {/* Direita: Métricas Consolidadas + Menu 3 Pontinhos */}
-            <div className="flex flex-wrap items-center gap-6 lg:border-l lg:border-border lg:pl-6">
+            <div className="flex flex-wrap items-center justify-between sm:justify-start gap-4 sm:gap-6 lg:border-l lg:border-border lg:pl-6 pt-3 lg:pt-0 border-t lg:border-t-0 border-border/50">
               <div>
                 <span className="text-[10px] font-bold uppercase text-muted-foreground block">
                   Avanço no Edital
@@ -578,7 +647,7 @@ export function ConcursosClient({
 
               <div>
                 <span className="text-[10px] font-bold uppercase text-muted-foreground block">
-                  Horas de Estudo
+                  Horas
                 </span>
                 <span className="text-sm font-extrabold block mt-1">
                   {formatarHoras(mp.minutos)}
@@ -601,21 +670,31 @@ export function ConcursosClient({
                 <span
                   className={cn(
                     'text-sm font-extrabold block mt-1',
-                    mp.desempenhoPerc !== null ? 'text-emerald-400' : 'text-muted-foreground'
+                    mp.desempenhoPerc !== null
+                      ? 'text-emerald-400'
+                      : 'text-muted-foreground'
                   )}
                 >
                   {mp.desempenhoPerc !== null ? `${mp.desempenhoPerc}%` : '—'}
                 </span>
               </div>
 
-              {/* Menu 3 Pontinhos (Editar, Arquivar, Excluir) */}
+              {/* Menu 3 Pontinhos (Exportar, Editar, Arquivar, Excluir) */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" size="icon" className="h-9 w-9 rounded-xl">
                     <MoreVertical className="w-4 h-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44 text-xs">
+                <DropdownMenuContent align="end" className="w-48 text-xs">
+                  <DropdownMenuItem
+                    onClick={() => openExportModal(selectedPlano.id, null)}
+                    className="gap-2 cursor-pointer text-emerald-400 focus:text-emerald-400"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Exportar plano para IA</span>
+                  </DropdownMenuItem>
+
                   <DropdownMenuItem
                     onClick={() => {
                       setEditingConcurso(selectedPlano);
@@ -630,7 +709,9 @@ export function ConcursosClient({
                   {selectedPlano.status !== 'arquivado' ? (
                     <DropdownMenuItem
                       onClick={() =>
-                        startTransition(() => updateConcursoStatus(selectedPlano.id, 'arquivado'))
+                        startTransition(() =>
+                          updateConcursoStatus(selectedPlano.id, 'arquivado')
+                        )
                       }
                       className="gap-2 cursor-pointer"
                     >
@@ -640,7 +721,9 @@ export function ConcursosClient({
                   ) : (
                     <DropdownMenuItem
                       onClick={() =>
-                        startTransition(() => updateConcursoStatus(selectedPlano.id, 'ativo'))
+                        startTransition(() =>
+                          updateConcursoStatus(selectedPlano.id, 'ativo')
+                        )
                       }
                       className="gap-2 cursor-pointer"
                     >
@@ -652,7 +735,11 @@ export function ConcursosClient({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     onClick={() => {
-                      if (confirm(`Deseja realmente excluir o plano "${selectedPlano.nome}"?`)) {
+                      if (
+                        confirm(
+                          `Deseja realmente excluir o plano "${selectedPlano.nome}"?`
+                        )
+                      ) {
                         startTransition(() => {
                           deleteConcurso(selectedPlano.id);
                           setSelectedPlanoId(null);
@@ -693,7 +780,7 @@ export function ConcursosClient({
           )}
         </div>
 
-        {/* BARRA DE FERRAMENTAS: BUSCAR DISCIPLINA + NOVA DISCIPLINA */}
+        {/* BARRA DE FERRAMENTAS: BUSCAR DISCIPLINA + EXPORTAR IA + NOVA DISCIPLINA */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative w-full sm:w-80">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -705,20 +792,118 @@ export function ConcursosClient({
             />
           </div>
 
-          <Button
-            onClick={() => {
-              setLinkingConcursoId(selectedPlano.id);
-              setIsLinkModalOpen(true);
-            }}
-            className="h-10 px-4 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-1.5 self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nova Disciplina</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={() => openExportModal(selectedPlano.id, null)}
+              className="h-10 px-4 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400 flex-1 sm:flex-none"
+            >
+              <Sparkles className="w-4 h-4 text-emerald-400" />
+              <span>Exportar Plano (IA)</span>
+            </Button>
+
+            <Button
+              onClick={() => {
+                setLinkingConcursoId(selectedPlano.id);
+                setIsLinkModalOpen(true);
+              }}
+              className="h-10 px-4 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-1.5 flex-1 sm:flex-none"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nova Disciplina</span>
+            </Button>
+          </div>
         </div>
 
-        {/* TABELA DE DISCIPLINAS DO PLANO (IGUAL AO PRINT 2 E 3) */}
-        <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+        {/* VERSÃO MOBILE: CARDS DE DISCIPLINAS (SEM SCROLL HORIZONTAL) */}
+        <div className="grid grid-cols-1 gap-3 md:hidden">
+          {disciplinasFiltradas.length > 0 ? (
+            disciplinasFiltradas.map((disc, idx) => {
+              const md = calcularMetricasDisciplina(disc);
+              const colorClass = ICON_COLORS[idx % ICON_COLORS.length];
+
+              return (
+                <div
+                  key={disc.id}
+                  onClick={() => setSelectedDisciplinaId(disc.id)}
+                  className="p-4 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70 active:scale-[0.99] transition-all space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={cn(
+                          'w-9 h-9 rounded-xl border flex items-center justify-center text-base flex-shrink-0',
+                          colorClass
+                        )}
+                      >
+                        {disc.emoji || '📘'}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-foreground truncate">
+                          {disc.title}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {md.topicosCount} {md.topicosCount === 1 ? 'tópico' : 'tópicos'} •{' '}
+                          {formatarHoras(md.minutos)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => handleDesvincularDisciplina(e, disc.id)}
+                        className="p-2 rounded-lg text-muted-foreground hover:text-destructive"
+                        title="Desvincular disciplina deste plano"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                      </button>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/50 text-xs">
+                    <div className="flex items-center gap-2 flex-1">
+                      <div className="h-1.5 flex-1 rounded-full bg-secondary overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-500 rounded-full"
+                          style={{ width: `${md.avancoPerc}%` }}
+                        />
+                      </div>
+                      <span className="font-bold text-[11px]">{md.avancoPerc}%</span>
+                    </div>
+
+                    {md.questoes > 0 && (
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'text-[10px] font-bold font-mono',
+                          md.desempenhoPerc !== null && md.desempenhoPerc >= 80
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                            : md.desempenhoPerc !== null && md.desempenhoPerc >= 60
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-400'
+                            : 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                        )}
+                      >
+                        {md.acertos}/{md.questoes} ({md.desempenhoPerc}%)
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <div className="p-8 text-center rounded-2xl border border-dashed border-border bg-card/40 text-xs text-muted-foreground space-y-1">
+              <p className="font-bold text-sm text-foreground">
+                Nenhuma disciplina neste plano ainda.
+              </p>
+              <p>Clique em &ldquo;+ Nova Disciplina&rdquo; acima para vincular matérias!</p>
+            </div>
+          )}
+        </div>
+
+        {/* VERSÃO TABLET / DESKTOP: TABELA DE DISCIPLINAS DO PLANO */}
+        <div className="hidden md:block rounded-2xl border border-border/70 bg-card/80 backdrop-blur-sm shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left whitespace-nowrap">
               <thead className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground bg-secondary/40 border-b border-border">
@@ -753,9 +938,14 @@ export function ConcursosClient({
                             >
                               {disc.emoji || '📘'}
                             </span>
-                            <span className="font-bold text-foreground group-hover:text-emerald-400 transition-colors truncate max-w-[340px]">
-                              {disc.title}
-                            </span>
+                            <div className="min-w-0">
+                              <span className="font-bold text-foreground group-hover:text-emerald-400 transition-colors truncate block max-w-[340px]">
+                                {disc.title}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground">
+                                {md.topicosCount} {md.topicosCount === 1 ? 'tópico' : 'tópicos'}
+                              </span>
+                            </div>
                           </div>
                         </td>
 
@@ -778,7 +968,8 @@ export function ConcursosClient({
                         <td className="py-3.5 px-4 text-center font-mono">
                           {md.questoes > 0 ? (
                             <span>
-                              <strong className="text-emerald-400">{md.acertos}</strong> / {md.questoes}
+                              <strong className="text-emerald-400">{md.acertos}</strong> /{' '}
+                              {md.questoes}
                             </span>
                           ) : (
                             <span className="text-muted-foreground">—</span>
@@ -850,12 +1041,13 @@ export function ConcursosClient({
           paginasDisponiveis={paginasDisponiveis}
           jaVinculadasIds={mp.disciplinas.map((d) => d.id)}
         />
+        {exportModalElement}
       </div>
     );
   }
 
   // =========================================================================
-  // NÍVEL 1: LISTA DE PLANOS DE ESTUDO (PRINT 1)
+  // NÍVEL 1: LISTA DE PLANOS DE ESTUDO
   // =========================================================================
   const listaAtual =
     tabStatus === 'ativo'
@@ -877,21 +1069,32 @@ export function ConcursosClient({
           </p>
         </div>
 
-        <Button
-          onClick={() => {
-            setEditingConcurso(null);
-            setIsFormModalOpen(true);
-          }}
-          className="h-10 px-5 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-2 self-start sm:self-auto shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Criar plano</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => openExportModal(todosConcursos[0]?.id ?? null, null)}
+            className="h-10 px-4 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400"
+          >
+            <Sparkles className="w-4 h-4 text-emerald-400" />
+            <span>Exportar para IA</span>
+          </Button>
+
+          <Button
+            onClick={() => {
+              setEditingConcurso(null);
+              setIsFormModalOpen(true);
+            }}
+            className="h-10 px-5 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-2 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Criar plano</span>
+          </Button>
+        </div>
       </div>
 
       {/* BARRA DE ABAS (ATIVOS, PREVISTOS, ARQUIVADOS) */}
-      <div className="flex items-center justify-between border-b border-border pb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between border-b border-border pb-3 overflow-x-auto">
+        <div className="flex items-center gap-2 whitespace-nowrap">
           <button
             type="button"
             onClick={() => setTabStatus('ativo')}
@@ -931,7 +1134,7 @@ export function ConcursosClient({
         </div>
       </div>
 
-      {/* LISTA HORIZONTAL DE PLANOS (IGUAL AO PRINT 1) */}
+      {/* LISTA HORIZONTAL DE PLANOS */}
       <div className="space-y-3.5">
         {listaAtual.length > 0 ? (
           listaAtual.map((plano) => {
@@ -942,18 +1145,18 @@ export function ConcursosClient({
               <div
                 key={plano.id}
                 onClick={() => setSelectedPlanoId(plano.id)}
-                className="p-4 sm:p-5 rounded-2xl bg-card border border-border hover:border-emerald-500/40 transition-all cursor-pointer group shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+                className="p-4 sm:p-5 rounded-2xl bg-card/80 backdrop-blur-sm border border-border/70 hover:border-emerald-500/40 active:scale-[0.995] transition-all cursor-pointer group shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-5"
               >
                 {/* Esquerda: Ícone + Nome + Subtítulo + Links */}
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-xl flex-shrink-0">
+                <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-lg sm:text-xl flex-shrink-0">
                     🎯
                   </div>
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1 flex-1">
                     <h3 className="text-sm sm:text-base font-extrabold text-foreground group-hover:text-emerald-400 transition-colors truncate">
                       {plano.nome}
                     </h3>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                       <span>{plano.banca || 'Plano personalizado'}</span>
                       <span>•</span>
                       <span>{mp.disciplinasCount} disciplinas</span>
@@ -961,14 +1164,20 @@ export function ConcursosClient({
                         <>
                           <span>•</span>
                           <span>
-                            Prova: {new Date(plano.data_prova).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                            Prova:{' '}
+                            {new Date(plano.data_prova).toLocaleDateString('pt-BR', {
+                              timeZone: 'UTC',
+                            })}
                           </span>
                         </>
                       )}
                     </div>
 
                     {namedLinks.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 pt-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {namedLinks.map((lnk, i) => (
                           <a
                             key={i}
@@ -986,14 +1195,14 @@ export function ConcursosClient({
                   </div>
                 </div>
 
-                {/* Direita: Avanço | Horas | Questões | Desempenho | Seta > */}
-                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-6 lg:border-l lg:border-border/70 lg:pl-6 flex-shrink-0">
+                {/* Direita: Avanço | Horas | Questões | Desempenho | Exportar rápido | Seta > */}
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 sm:gap-6 lg:border-l lg:border-border/70 lg:pl-6 pt-3 lg:pt-0 border-t lg:border-t-0 border-border/50 flex-shrink-0">
                   <div>
                     <span className="text-[10px] font-bold uppercase text-muted-foreground block">
-                      Avanço no Edital
+                      Avanço
                     </span>
                     <div className="flex items-center gap-2 mt-1">
-                      <div className="w-16 h-1.5 rounded-full bg-secondary overflow-hidden">
+                      <div className="w-14 sm:w-16 h-1.5 rounded-full bg-secondary overflow-hidden">
                         <div
                           className="h-full bg-emerald-500 rounded-full"
                           style={{ width: `${mp.avancoPerc}%` }}
@@ -1005,7 +1214,7 @@ export function ConcursosClient({
 
                   <div className="text-center">
                     <span className="text-[10px] font-bold uppercase text-muted-foreground block">
-                      Horas de Estudo
+                      Horas
                     </span>
                     <span className="text-xs font-extrabold block mt-1">
                       {formatarHoras(mp.minutos)}
@@ -1028,21 +1237,40 @@ export function ConcursosClient({
                     <span
                       className={cn(
                         'text-xs font-extrabold block mt-1',
-                        mp.desempenhoPerc !== null ? 'text-emerald-400' : 'text-muted-foreground'
+                        mp.desempenhoPerc !== null
+                          ? 'text-emerald-400'
+                          : 'text-muted-foreground'
                       )}
                     >
                       {mp.desempenhoPerc !== null ? `${mp.desempenhoPerc}%` : '—'}
                     </span>
                   </div>
 
-                  <ChevronRight className="w-5 h-5 text-emerald-500 transition-transform group-hover:translate-x-1" />
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      title="Exportar este plano em texto para IA"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openExportModal(plano.id, null);
+                      }}
+                      className="h-8 w-8 rounded-lg text-muted-foreground hover:text-emerald-400 hover:bg-emerald-500/10"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                    </Button>
+                    <ChevronRight className="w-5 h-5 text-emerald-500 transition-transform group-hover:translate-x-1" />
+                  </div>
                 </div>
               </div>
             );
           })
         ) : (
           <div className="p-12 text-center rounded-2xl border border-dashed border-border bg-card/40 space-y-2">
-            <p className="text-sm font-bold text-foreground">Nenhum plano nesta categoria.</p>
+            <p className="text-sm font-bold text-foreground">
+              Nenhum plano nesta categoria.
+            </p>
             <p className="text-xs text-muted-foreground">
               Clique em &ldquo;+ Criar plano&rdquo; no canto superior direito para montar seu plano de estudos!
             </p>
@@ -1055,6 +1283,7 @@ export function ConcursosClient({
         onClose={() => setIsFormModalOpen(false)}
         concurso={editingConcurso}
       />
+      {exportModalElement}
     </div>
   );
 }
