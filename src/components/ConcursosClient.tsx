@@ -1,5 +1,6 @@
 'use client';
 
+import { ImportarPlanoModal } from './ImportarPlanoModal';
 import React, { useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -113,6 +114,7 @@ export function ConcursosClient({
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportPlanoId, setExportPlanoId] = useState<number | null>(null);
   const [exportDisciplinaId, setExportDisciplinaId] = useState<number | null>(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const openExportModal = (
     planoId: number | null,
@@ -253,6 +255,16 @@ export function ConcursosClient({
     />
   );
 
+  const importModalElement = (
+  <ImportarPlanoModal
+    isOpen={isImportModalOpen}
+    onClose={() => setIsImportModalOpen(false)}
+    todosPlanos={todosConcursos}
+    initialPlanoId={selectedPlanoId}
+    onImported={(novoId) => setSelectedPlanoId(novoId)}
+  />
+);
+  
   // =========================================================================
   // NÍVEL 3: VISÃO DE DETALHE, TÓPICOS E HISTÓRICO DA DISCIPLINA
   // =========================================================================
