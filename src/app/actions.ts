@@ -1437,13 +1437,30 @@ export async function updateConcursosOrdem(
     return { error: `Falha ao salvar a nova ordem: ${message}` };
   }
 }
+export type ParsedTopicNodeInput = {
+  emoji: string;
+  title: string;
+  children: ParsedTopicNodeInput[];
+};
+
+export type AcaoDisciplinasAntigas =
+  | 'manter'
+  | 'arquivar_plano'
+  | 'arquivar_todas'
+  | 'excluir_plano'
+  | 'excluir_todas';
+
 export type ImportarPlanoPayload = {
   modo: 'novo' | 'substituir';
   /** Se modo === 'substituir', qual plano receberá a nova estrutura */
   targetConcursoId?: number | null;
   /** Se modo === 'novo', opcionalmente arquiva um plano antigo */
   arquivarConcursoId?: number | null;
-  /** Se true, prefixa o grupo (ex: [P1]) no nome ou não */
+  /** O que fazer com as disciplinas e subpastas antigas */
+  acaoDisciplinasAntigas: AcaoDisciplinasAntigas;
+  /** Se true, cria pastas pai para os blocos (ex: P1, P2, P3) em /disciplinas */
+  agruparPorBloco?: boolean;
+  /** Se true, prefixa o bloco no nome da disciplina (ex: [P1] Língua Portuguesa) */
   incluirPrefixoBloco?: boolean;
   plano: {
     nome: string;
@@ -1455,35 +1472,167 @@ export type ImportarPlanoPayload = {
       grupo?: string;
       emoji: string;
       title: string;
-      topicos: string[];
+      topicos: ParsedTopicNodeInput[];
     }[];
   };
 };
 
 export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const { supabase, user } = await getAuth();
   if (!user) {
     return { error: 'Usuário não autenticado.' };
   }
 
-  const { modo, targetConcursoId, arquivarConcursoId, plano, incluirPrefixoBloco } = payload;
+  const {
+    modo,
+    targetConcursoId,
+    arquivarConcursoId,
+    acaoDisciplinasAntigas,
+    agruparPorBloco,
+    incluirPrefixoBloco,
+    plano,
+  } = payload;
 
   if (!plano.nome?.trim()) {
     return { error: 'O nome do plano não foi identificado no texto.' };
   }
   if (!plano.disciplinas || plano.disciplinas.length === 0) {
-    return { error: 'Nenhuma disciplina (### ...) foi encontrada no texto.' };
+    return { error: 'Nenhuma disciplina foi encontrada no texto.' };
   }
 
+  const defaultContent = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+  // Helper para coletar todos os descendentes de um conjunto de IDs de páginas
+  const coletarArvoreIds = (
+    rootIds: number[],
+    todasPaginas: { id: number; parent_id: number | null }[]
+  ): number[] => {
+    const result = new Set<number>(rootIds);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const p of todasPaginas) {
+        if (p.parent_id !== null && result.has(p.parent_id) && !result.has(p.id)) {
+          result.add(p.id);
+          added = true;
+        }
+      }
+    }
+    return Array.from(result);
+  };
+
+  // -----------------------------------------------------------------------
+  // PASSO 1: TRATAR DISCIPLINAS E SUBPASTAS ANTIGAS (ANTES DE CRIAR AS NOVAS)
+  // -----------------------------------------------------------------------
+  const planoReferenciaId =
+    modo === 'substituir' ? targetConcursoId : arquivarConcursoId;
+
+  if (acaoDisciplinasAntigas !== 'manter') {
+    const { data: todasPaginas } = await supabase
+      .from('paginas')
+      .select('id, parent_id, title')
+      .eq('user_id', user.id);
+
+    const paginasList = todasPaginas || [];
+
+    // Identifica quais pastas raiz serão arquivadas ou excluídas
+    let raizAlvoIds: number[] = [];
+
+    if (
+      acaoDisciplinasAntigas === 'arquivar_todas' ||
+      acaoDisciplinasAntigas === 'excluir_todas'
+    ) {
+      // Todas as pastas de nível 1 (parent_id === null), exceto pastas já chamadas "📦 Arquivo..."
+      raizAlvoIds = paginasList
+        .filter(
+          (p) =>
+            p.parent_id === null &&
+            !(
+              acaoDisciplinasAntigas === 'arquivar_todas' &&
+              p.title.startsWith('📦 Arquivo')
+            )
+        )
+        .map((p) => p.id);
+    } else if (planoReferenciaId) {
+      // Apenas as disciplinas vinculadas ao plano antigo/selecionado
+      const { data: linksAntigos } = await supabase
+        .from('concurso_paginas')
+        .select('pagina_id')
+        .eq('concurso_id', planoReferenciaId);
+
+      raizAlvoIds = (linksAntigos || []).map((l) => l.pagina_id);
+    }
+
+    if (raizAlvoIds.length > 0) {
+      if (
+        acaoDisciplinasAntigas === 'arquivar_todas' ||
+        acaoDisciplinasAntigas === 'arquivar_plano'
+      ) {
+        const dataLabel = new Date().toLocaleDateString('pt-BR');
+        const { data: pastaArquivo, error: arqErr } = await supabase
+          .from('paginas')
+          .insert({
+            user_id: user.id,
+            title: `📦 Arquivo (${dataLabel})`,
+            emoji: '📦',
+            parent_id: null,
+            content: defaultContent,
+          })
+          .select('id')
+          .single();
+
+        if (arqErr || !pastaArquivo) {
+          return {
+            error: `Erro ao criar pasta de arquivo: ${arqErr?.message}`,
+          };
+        }
+
+        // Move todas as disciplinas antigas (com suas subpastas intactas!) para dentro da pasta de Arquivo
+        const { error: moveErr } = await supabase
+          .from('paginas')
+          .update({ parent_id: pastaArquivo.id })
+          .in('id', raizAlvoIds)
+          .eq('user_id', user.id);
+
+        if (moveErr) {
+          return {
+            error: `Erro ao arquivar disciplinas antigas: ${moveErr.message}`,
+          };
+        }
+      } else if (
+        acaoDisciplinasAntigas === 'excluir_todas' ||
+        acaoDisciplinasAntigas === 'excluir_plano'
+      ) {
+        const todosIdsParaExcluir = coletarArvoreIds(raizAlvoIds, paginasList);
+
+        // Remove vínculos em concurso_paginas primeiro para evitar erro de chave estrangeira
+        await supabase
+          .from('concurso_paginas')
+          .delete()
+          .in('pagina_id', todosIdsParaExcluir);
+
+        // Exclui de baixo para cima ou em lote
+        const { error: delErr } = await supabase
+          .from('paginas')
+          .delete()
+          .in('id', todosIdsParaExcluir)
+          .eq('user_id', user.id);
+
+        if (delErr) {
+          return {
+            error: `Erro ao excluir disciplinas antigas: ${delErr.message}`,
+          };
+        }
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // PASSO 2: CRIAR NOVO PLANO OU ATUALIZAR EXISTENTE
+  // -----------------------------------------------------------------------
   let concursoIdFinal: number;
 
-  // 1. Criar novo plano OU atualizar o plano existente
   if (modo === 'substituir' && targetConcursoId) {
-    // Atualiza metadados do plano alvo
     const { error: updateErr } = await supabase
       .from('concursos')
       .update({
@@ -1500,19 +1649,20 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
       return { error: `Erro ao atualizar plano: ${updateErr.message}` };
     }
 
-    // Desvincula as disciplinas antigas deste plano (NÃO apaga as páginas/anotações antigas!)
+    // Desvincula as disciplinas antigas deste plano
     const { error: unlinkErr } = await supabase
       .from('concurso_paginas')
       .delete()
       .eq('concurso_id', targetConcursoId);
 
     if (unlinkErr) {
-      return { error: `Erro ao desvincular disciplinas antigas: ${unlinkErr.message}` };
+      return {
+        error: `Erro ao desvincular disciplinas antigas: ${unlinkErr.message}`,
+      };
     }
 
     concursoIdFinal = targetConcursoId;
   } else {
-    // Cria um plano totalmente novo
     const { data: novoConcurso, error: createErr } = await supabase
       .from('concursos')
       .insert({
@@ -1527,12 +1677,13 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
       .single();
 
     if (createErr || !novoConcurso) {
-      return { error: `Erro ao criar novo plano: ${createErr?.message || 'Desconhecido'}` };
+      return {
+        error: `Erro ao criar novo plano: ${createErr?.message || 'Desconhecido'}`,
+      };
     }
 
     concursoIdFinal = novoConcurso.id;
 
-    // Se o usuário pediu para arquivar o plano antigo
     if (arquivarConcursoId) {
       await supabase
         .from('concursos')
@@ -1542,11 +1693,97 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
     }
   }
 
-  // 2. Cria todas as disciplinas (parent_id = null), vincula ao plano e insere todos os tópicos em lote
+  // -----------------------------------------------------------------------
+  // PASSO 3: INSERIR BLOCOS (OPCIONAL), DISCIPLINAS E SUBTÓPICOS RECURSIVOS
+  // -----------------------------------------------------------------------
   let disciplinasCriadas = 0;
   let topicosCriados = 0;
 
+  // Cache de pastas de bloco (ex: "P1 — CONHECIMENTOS GERAIS" -> id da pasta pai)
+  const grupoFolderMap = new Map<string, number>();
+
+  // Inserção recursiva de tópicos e subtópicos (mantendo parent_id certinho!)
+  const inserirTopicosRecursivo = async (
+    nodes: ParsedTopicNodeInput[],
+    parentId: number
+  ): Promise<{ error?: string }> => {
+    if (!nodes || nodes.length === 0) return {};
+
+    // Se nenhum nó tem filhos, faz insert em lote super rápido
+    const temNetos = nodes.some((n) => n.children && n.children.length > 0);
+    if (!temNetos) {
+      const rows = nodes.map((n) => ({
+        user_id: user.id,
+        title: n.title,
+        emoji: n.emoji || '📄',
+        parent_id: parentId,
+        content: defaultContent,
+      }));
+      const { error } = await supabase.from('paginas').insert(rows);
+      if (error) return { error: error.message };
+      topicosCriados += rows.length;
+      return {};
+    }
+
+    // Se houver sub-subtópicos, insere preservando a hierarquia de parent_id
+    for (const node of nodes) {
+      const { data: inserted, error } = await supabase
+        .from('paginas')
+        .insert({
+          user_id: user.id,
+          title: node.title,
+          emoji: node.emoji || '📄',
+          parent_id: parentId,
+          content: defaultContent,
+        })
+        .select('id')
+        .single();
+
+      if (error || !inserted) {
+        return { error: error?.message || 'Erro ao inserir subtópico.' };
+      }
+      topicosCriados++;
+
+      if (node.children && node.children.length > 0) {
+        const subRes = await inserirTopicosRecursivo(node.children, inserted.id);
+        if (subRes.error) return subRes;
+      }
+    }
+
+    return {};
+  };
+
   for (const disc of plano.disciplinas) {
+    let parentIdParaDisciplina: number | null = null;
+
+    // Se o usuário escolheu agrupar em subpastas por Bloco (P1 / P2 / P3)
+    if (agruparPorBloco && disc.grupo) {
+      const existingGrupoId = grupoFolderMap.get(disc.grupo);
+      if (existingGrupoId) {
+        parentIdParaDisciplina = existingGrupoId;
+      } else {
+        const { data: grupoRow, error: grupoErr } = await supabase
+          .from('paginas')
+          .insert({
+            user_id: user.id,
+            title: disc.grupo,
+            emoji: '📂',
+            parent_id: null,
+            content: defaultContent,
+          })
+          .select('id')
+          .single();
+
+        if (grupoErr || !grupoRow) {
+          return {
+            error: `Erro ao criar pasta de bloco "${disc.grupo}": ${grupoErr?.message}`,
+          };
+        }
+        grupoFolderMap.set(disc.grupo, grupoRow.id);
+        parentIdParaDisciplina = grupoRow.id;
+      }
+    }
+
     const prefixoGrupo =
       incluirPrefixoBloco && disc.grupo
         ? `[${disc.grupo.split('—')[0].trim()}] `
@@ -1560,7 +1797,8 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
         user_id: user.id,
         title: tituloDisciplina,
         emoji: disc.emoji || '📘',
-        parent_id: null,
+        parent_id: parentIdParaDisciplina,
+        content: defaultContent,
       })
       .select('id')
       .single();
@@ -1573,7 +1811,7 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
 
     disciplinasCriadas++;
 
-    // Vincula disciplina ao concurso na tabela concurso_paginas
+    // Vincula a disciplina diretamente ao concurso (para aparecer na tabela do Guia de Estudos)
     const { error: linkErr } = await supabase.from('concurso_paginas').insert({
       concurso_id: concursoIdFinal,
       pagina_id: discRow.id,
@@ -1585,22 +1823,14 @@ export async function importarPlanoEstruturado(payload: ImportarPlanoPayload) {
       };
     }
 
-    // Insere todos os tópicos filhos desta disciplina em um único insert em lote
+    // Insere todos os tópicos e subtópicos como filhos (parent_id = discRow.id)
     if (disc.topicos.length > 0) {
-      const topicosRows = disc.topicos.map((topicoTitle) => ({
-        user_id: user.id,
-        title: topicoTitle,
-        emoji: '📄',
-        parent_id: discRow.id,
-      }));
-
-      const { error: topErr } = await supabase.from('paginas').insert(topicosRows);
-      if (topErr) {
+      const topRes = await inserirTopicosRecursivo(disc.topicos, discRow.id);
+      if (topRes.error) {
         return {
-          error: `Erro ao criar tópicos de "${tituloDisciplina}": ${topErr.message}`,
+          error: `Erro ao criar tópicos de "${tituloDisciplina}": ${topRes.error}`,
         };
       }
-      topicosCriados += topicosRows.length;
     }
   }
 
