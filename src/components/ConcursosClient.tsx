@@ -1,6 +1,5 @@
 'use client';
 
-import { ImportarPlanoModal } from './ImportarPlanoModal';
 import React, { useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -13,6 +12,7 @@ import {
 import { ConcursoFormModal, extractLinksAndPriorities } from './ConcursoFormModal';
 import { LinkPastaModal } from './LinkPastaModal';
 import { ExportarPlanoModal } from './ExportarPlanoModal';
+import { ImportarPlanoModal } from './ImportarPlanoModal';
 import { type Concurso, type Disciplina, type SessaoEstudo } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,6 +41,7 @@ import {
   Clock,
   FileText,
   Sparkles,
+  Upload,
   Unlink,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -104,13 +105,13 @@ export function ConcursosClient({
   const [searchDisciplina, setSearchDisciplina] = useState('');
   const [novoTopicoNome, setNovoTopicoNome] = useState('');
 
-  // Modais
+  // Modais padrão
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingConcurso, setEditingConcurso] = useState<Concurso | null>(null);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const [linkingConcursoId, setLinkingConcursoId] = useState<number | null>(null);
 
-  // Modal de Exportação para IA
+  // Modais de Integração com IA (Exportar e Importar)
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportPlanoId, setExportPlanoId] = useState<number | null>(null);
   const [exportDisciplinaId, setExportDisciplinaId] = useState<number | null>(null);
@@ -244,27 +245,29 @@ export function ConcursosClient({
     }
   };
 
-  const exportModalElement = (
-    <ExportarPlanoModal
-      isOpen={isExportModalOpen}
-      onClose={() => setIsExportModalOpen(false)}
-      todosPlanos={todosConcursos}
-      initialPlanoId={exportPlanoId}
-      initialDisciplinaId={exportDisciplinaId}
-      paginasDisponiveis={paginasDisponiveis}
-    />
+  const iaModalsElements = (
+    <>
+      <ExportarPlanoModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        todosPlanos={todosConcursos}
+        initialPlanoId={exportPlanoId}
+        initialDisciplinaId={exportDisciplinaId}
+        paginasDisponiveis={paginasDisponiveis}
+      />
+      <ImportarPlanoModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        todosPlanos={todosConcursos}
+        initialPlanoId={selectedPlanoId}
+        onImported={(novoId) => {
+          setSelectedDisciplinaId(null);
+          setSelectedPlanoId(novoId);
+        }}
+      />
+    </>
   );
 
-  const importModalElement = (
-  <ImportarPlanoModal
-    isOpen={isImportModalOpen}
-    onClose={() => setIsImportModalOpen(false)}
-    todosPlanos={todosConcursos}
-    initialPlanoId={selectedPlanoId}
-    onImported={(novoId) => setSelectedPlanoId(novoId)}
-  />
-);
-  
   // =========================================================================
   // NÍVEL 3: VISÃO DE DETALHE, TÓPICOS E HISTÓRICO DA DISCIPLINA
   // =========================================================================
@@ -327,8 +330,7 @@ export function ConcursosClient({
                 className="h-9 px-3.5 text-xs font-semibold gap-1.5 rounded-xl"
               >
                 <FileText className="w-3.5 h-3.5 text-primary" />
-                <span className="hidden xs:inline">Abrir Caderno</span>
-                <span className="xs:hidden">Caderno</span>
+                <span>Abrir Caderno</span>
               </Button>
             </Link>
 
@@ -546,7 +548,7 @@ export function ConcursosClient({
           </div>
         </div>
 
-        {exportModalElement}
+        {iaModalsElements}
       </div>
     );
   }
@@ -691,14 +693,14 @@ export function ConcursosClient({
                 </span>
               </div>
 
-              {/* Menu 3 Pontinhos (Exportar, Editar, Arquivar, Excluir) */}
+              {/* Menu 3 Pontinhos */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" size="icon" className="h-9 w-9 rounded-xl">
                     <MoreVertical className="w-4 h-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48 text-xs">
+                <DropdownMenuContent align="end" className="w-52 text-xs">
                   <DropdownMenuItem
                     onClick={() => openExportModal(selectedPlano.id, null)}
                     className="gap-2 cursor-pointer text-emerald-400 focus:text-emerald-400"
@@ -706,6 +708,16 @@ export function ConcursosClient({
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Exportar plano para IA</span>
                   </DropdownMenuItem>
+
+                  <DropdownMenuItem
+                    onClick={() => setIsImportModalOpen(true)}
+                    className="gap-2 cursor-pointer text-sky-400 focus:text-sky-400"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Importar grade da IA</span>
+                  </DropdownMenuItem>
+
+                  <DropdownMenuSeparator />
 
                   <DropdownMenuItem
                     onClick={() => {
@@ -792,9 +804,9 @@ export function ConcursosClient({
           )}
         </div>
 
-        {/* BARRA DE FERRAMENTAS: BUSCAR DISCIPLINA + EXPORTAR IA + NOVA DISCIPLINA */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
+        {/* BARRA DE FERRAMENTAS: BUSCAR + EXPORTAR IA + IMPORTAR IA + NOVA DISCIPLINA */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
             <Input
               value={searchDisciplina}
@@ -808,10 +820,19 @@ export function ConcursosClient({
             <Button
               variant="outline"
               onClick={() => openExportModal(selectedPlano.id, null)}
-              className="h-10 px-4 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400 flex-1 sm:flex-none"
+              className="h-10 px-3.5 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400 flex-1 sm:flex-none"
             >
               <Sparkles className="w-4 h-4 text-emerald-400" />
-              <span>Exportar Plano (IA)</span>
+              <span>Exportar (IA)</span>
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={() => setIsImportModalOpen(true)}
+              className="h-10 px-3.5 text-xs font-semibold rounded-xl gap-1.5 border-sky-500/30 hover:bg-sky-500/10 hover:text-sky-400 flex-1 sm:flex-none"
+            >
+              <Upload className="w-4 h-4 text-sky-400" />
+              <span>Importar (IA)</span>
             </Button>
 
             <Button
@@ -819,7 +840,7 @@ export function ConcursosClient({
                 setLinkingConcursoId(selectedPlano.id);
                 setIsLinkModalOpen(true);
               }}
-              className="h-10 px-4 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-1.5 flex-1 sm:flex-none"
+              className="h-10 px-4 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl gap-1.5 w-full sm:w-auto"
             >
               <Plus className="w-4 h-4" />
               <span>Nova Disciplina</span>
@@ -827,7 +848,7 @@ export function ConcursosClient({
           </div>
         </div>
 
-        {/* VERSÃO MOBILE: CARDS DE DISCIPLINAS (SEM SCROLL HORIZONTAL) */}
+        {/* VERSÃO MOBILE: CARDS DE DISCIPLINAS */}
         <div className="grid grid-cols-1 gap-3 md:hidden">
           {disciplinasFiltradas.length > 0 ? (
             disciplinasFiltradas.map((disc, idx) => {
@@ -909,7 +930,7 @@ export function ConcursosClient({
               <p className="font-bold text-sm text-foreground">
                 Nenhuma disciplina neste plano ainda.
               </p>
-              <p>Clique em &ldquo;+ Nova Disciplina&rdquo; acima para vincular matérias!</p>
+              <p>Clique em &ldquo;+ Nova Disciplina&rdquo; ou &ldquo;Importar (IA)&rdquo; acima!</p>
             </div>
           )}
         </div>
@@ -1031,7 +1052,7 @@ export function ConcursosClient({
                         Nenhuma disciplina neste plano ainda.
                       </p>
                       <p className="text-xs mt-1">
-                        Clique em &ldquo;+ Nova Disciplina&rdquo; acima para criar ou vincular matérias a este plano!
+                        Clique em &ldquo;+ Nova Disciplina&rdquo; ou &ldquo;Importar (IA)&rdquo; acima!
                       </p>
                     </td>
                   </tr>
@@ -1053,7 +1074,7 @@ export function ConcursosClient({
           paginasDisponiveis={paginasDisponiveis}
           jaVinculadasIds={mp.disciplinas.map((d) => d.id)}
         />
-        {exportModalElement}
+        {iaModalsElements}
       </div>
     );
   }
@@ -1085,10 +1106,19 @@ export function ConcursosClient({
           <Button
             variant="outline"
             onClick={() => openExportModal(todosConcursos[0]?.id ?? null, null)}
-            className="h-10 px-4 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400"
+            className="h-10 px-3.5 text-xs font-semibold rounded-xl gap-1.5 border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-400"
           >
             <Sparkles className="w-4 h-4 text-emerald-400" />
-            <span>Exportar para IA</span>
+            <span>Exportar p/ IA</span>
+          </Button>
+
+          <Button
+            variant="outline"
+            onClick={() => setIsImportModalOpen(true)}
+            className="h-10 px-3.5 text-xs font-semibold rounded-xl gap-1.5 border-sky-500/30 hover:bg-sky-500/10 hover:text-sky-400"
+          >
+            <Upload className="w-4 h-4 text-sky-400" />
+            <span>Importar da IA</span>
           </Button>
 
           <Button
@@ -1284,7 +1314,7 @@ export function ConcursosClient({
               Nenhum plano nesta categoria.
             </p>
             <p className="text-xs text-muted-foreground">
-              Clique em &ldquo;+ Criar plano&rdquo; no canto superior direito para montar seu plano de estudos!
+              Clique em &ldquo;+ Criar plano&rdquo; ou &ldquo;Importar da IA&rdquo; no topo!
             </p>
           </div>
         )}
@@ -1295,7 +1325,7 @@ export function ConcursosClient({
         onClose={() => setIsFormModalOpen(false)}
         concurso={editingConcurso}
       />
-      {exportModalElement}
+      {iaModalsElements}
     </div>
   );
 }
